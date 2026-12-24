@@ -21,10 +21,36 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - name: Download repository files without git checkout
+        uses: actions/github-script@v7
         with:
-          ref: main
+          script: |
+            const fs = require('fs');
+            const path = require('path');
+            const ref = 'heads/main';
+            const { data: branch } = await github.rest.repos.getBranch({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              branch: 'main'
+            });
+            const { data: tree } = await github.rest.git.getTree({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              tree_sha: branch.commit.commit.tree.sha,
+              recursive: 'true'
+            });
+            for (const item of tree.tree) {
+              if (item.type !== 'blob') continue;
+              if (item.path.startsWith('.git/')) continue;
+              const { data: blob } = await github.rest.git.getBlob({
+                owner: context.repo.owner,
+                repo: context.repo.repo,
+                file_sha: item.sha
+              });
+              const target = path.join(process.cwd(), item.path);
+              fs.mkdirSync(path.dirname(target), { recursive: true });
+              fs.writeFileSync(target, Buffer.from(blob.content, 'base64'));
+            }
       - name: Configure Pages
         uses: actions/configure-pages@v5
       - name: Upload site
